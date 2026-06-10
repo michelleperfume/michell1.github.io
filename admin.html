@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="hy">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Michelle Perfume | Admin Panel</title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="admin.css">
+    <style>
+        select.form-input { width: 100%; padding: 12px 15px; border: 1px solid var(--color-border, #EAEAEC); border-radius: 8px; font-family: inherit; font-size: 14px; outline: none; background: white; cursor: pointer; }
+        select.form-input:focus { border-color: #000; }
+        .item-details-preview { font-size: 12px; color: #666; margin-top: 5px; line-height: 1.4; }
+        .loading-text { font-size: 14px; color: #007bff; font-weight: 600; display: none; margin-top: 10px; }
+    </style>
+</head>
+<body>
+    <aside class="sidebar">
+        <div class="logo">Michelle <span>Admin</span></div>
+        <ul class="admin-menu">
+            <li><a href="#" class="tab-btn active" data-tab="slider-tab">Գլխավոր Սլայդեր</a></li>
+            <li><a href="#" class="tab-btn" data-tab="products-tab">Ապրանքներ (Cards)</a></li>
+            <li><a href="#" class="tab-btn" data-tab="orders-tab">Պատվերներ <span id="orders-badge" class="badge">0</span></a></li>
+        </ul>
+        <a href="index.html" class="back-to-site">← Դեպի կայք</a>
+    </aside>
+
+    <main class="admin-content">
+        <div id="slider-tab" class="tab-content active">
+            <header class="admin-header"><h1>Կառավարել Սլայդերը</h1></header>
+            <div class="add-box">
+                <input type="file" id="sliderFileInput" accept="image/*" style="padding: 8px;">
+                <button id="addSliderBtn" class="btn-dark">Ավելացնել Սլայդերում</button>
+            </div>
+            <p id="sliderLoading" class="loading-text">Նկարը մշակվում և բեռնվում է...</p>
+            <div class="grid-list" id="adminSliderList"></div>
+        </div>
+
+        <div id="products-tab" class="tab-content">
+            <header class="admin-header"><h1>Ապրանքների Կատալոգ</h1></header>
+            <div class="add-product-form">
+                <h3>Ավելացնել նոր ապրանք</h3>
+                <div class="form-group">
+                    <input type="text" id="prodTitle" placeholder="Ապրանքի անվանումը...">
+                    <input type="text" id="prodBrand" placeholder="Բրենդ...">
+                </div>
+                <div class="form-group">
+                    <input type="text" id="prodOptions" placeholder="Ծավալ:Գին (օր.՝ 50:5000, 100:9000)" style="width: 100%;">
+                </div>
+                <div class="form-group">
+                    <select id="prodGender" class="form-input">
+                        <option value="Unisex">Unisex</option>
+                        <option value="Տղամարդու">Տղամարդու</option>
+                        <option value="Կանացի">Կանացի</option>
+                    </select>
+                    <input type="file" id="prodFileInput" accept="image/*" style="padding: 8px;">
+                </div>
+                <button id="addProductBtn" class="btn-dark" style="margin-top: 15px;">Ավելացնել Կատալոգում</button>
+                <p id="prodLoading" class="loading-text">Ապրանքը բեռնվում է...</p>
+            </div>
+            <div class="grid-list" id="adminProductsList"></div>
+        </div>
+
+        <div id="orders-tab" class="tab-content">
+            <header class="admin-header"><h1>Ստացված Պատվերներ</h1></header>
+            <div class="orders-container" id="adminOrdersList"></div>
+        </div>
+    </main>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+        import { getDatabase, ref, set, onValue, push, remove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+        import { getStorage, ref as sRef, uploadString, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyDV1eNX6JkMgHMT9srENH-Hpns4NoxCYLI",
+            authDomain: "michelle-1d1a8.firebaseapp.com",
+            databaseURL: "https://michelle-1d1a8-default-rtdb.firebaseio.com",
+            projectId: "michelle-1d1a8",
+            storageBucket: "michelle-1d1a8.firebasestorage.app",
+            messagingSenderId: "476754466324",
+            appId: "1:476754466324:web:5beacca03307582c0df901"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+        const storage = getStorage(app);
+
+        function compressAndResizeImage(file, maxWidth = 900, quality = 0.88) {
+            return new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = (event) => {
+                    const img = new Image();
+                    img.src = event.target.result;
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        let w = img.width, h = img.height;
+                        if (w > maxWidth) { h = Math.round((h * maxWidth) / w); w = maxWidth; }
+                        canvas.width = w; canvas.height = h;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, w, h);
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    };
+                };
+            });
+        }
+
+        // --- Սլայդերի կոդ (Հին) ---
+        const sliderRef = ref(db, 'slider');
+        onValue(sliderRef, (snapshot) => {
+            const data = snapshot.val() || {};
+            const list = document.getElementById('adminSliderList');
+            list.innerHTML = '';
+            Object.keys(data).forEach(key => {
+                const item = data[key];
+                list.innerHTML += `<div class="item-card"><img src="${item.img}" width="80"><button class="btn-delete" id="del-s-${key}">Ջնջել</button></div>`;
+            });
+            Object.keys(data).forEach(key => {
+                document.getElementById(`del-s-${key}`)?.addEventListener('click', () => {
+                    if(data[key].storageId) deleteObject(sRef(storage, `slider/${data[key].storageId}.jpg`)).catch(console.error);
+                    remove(ref(db, `slider/${key}`));
+                });
+            });
+        });
+
+        document.getElementById('addSliderBtn').addEventListener('click', async () => {
+            const file = document.getElementById('sliderFileInput').files[0];
+            if(file) {
+                document.getElementById('sliderLoading').style.display = 'block';
+                const compressed = await compressAndResizeImage(file, 1600);
+                const id = Date.now();
+                uploadString(sRef(storage, `slider/${id}.jpg`), compressed, 'data_url').then(async (s) => {
+                    push(sliderRef, { img: await getDownloadURL(s.ref), storageId: id });
+                    document.getElementById('sliderLoading').style.display = 'none';
+                });
+            }
+        });
+
+        // --- Ապրանքների կոդ (Նոր + Հին) ---
+        const productsRef = ref(db, 'products');
+        onValue(productsRef, (snapshot) => {
+            const data = snapshot.val() || {};
+            const list = document.getElementById('adminProductsList');
+            list.innerHTML = '';
+            Object.keys(data).forEach(key => {
+                const p = data[key];
+                list.innerHTML += `
+                    <div class="item-card">
+                        <img src="${p.img}" width="80">
+                        <div class="item-info">
+                            <h4>${p.title}</h4>
+                            <p>${p.brand}</p>
+                            <div class="item-details-preview"><b>Ծավալներ:</b> ${p.options?.map(o => `${o.ml}ml-${o.price}AMD`).join(', ')}</div>
+                        </div>
+                        <button class="btn-delete" id="del-prod-${key}">Ջնջել</button>
+                    </div>`;
+            });
+            Object.keys(data).forEach(key => {
+                document.getElementById(`del-prod-${key}`)?.addEventListener('click', () => {
+                    if(data[key].storageId) deleteObject(sRef(storage, `products/${data[key].storageId}.jpg`)).catch(console.error);
+                    remove(ref(db, `products/${key}`));
+                });
+            });
+        });
+
+        document.getElementById('addProductBtn').addEventListener('click', async () => {
+            const title = document.getElementById('prodTitle').value;
+            const optionsInput = document.getElementById('prodOptions').value;
+            const brand = document.getElementById('prodBrand').value;
+            const gender = document.getElementById('prodGender').value;
+            const file = document.getElementById('prodFileInput').files[0];
+
+            if(title && optionsInput && file) {
+                document.getElementById('prodLoading').style.display = 'block';
+                const optionsArray = optionsInput.split(',').map(item => {
+                    const [ml, price] = item.split(':');
+                    return { ml: Number(ml.trim()), price: Number(price.trim()) };
+                });
+                const compressed = await compressAndResizeImage(file);
+                const id = Date.now();
+                uploadString(sRef(storage, `products/${id}.jpg`), compressed, 'data_url').then(async (s) => {
+                    push(productsRef, { title, options: optionsArray, brand, gender, img: await getDownloadURL(s.ref), storageId: id });
+                    document.getElementById('prodLoading').style.display = 'none';
+                });
+            } else { alert('Լրացրու բոլոր դաշտերը!'); }
+        });
+
+        // --- Պատվերներ (Հին) ---
+        const ordersRef = ref(db, 'orders');
+        onValue(ordersRef, (snapshot) => {
+            const data = snapshot.val() || {};
+            const list = document.getElementById('adminOrdersList');
+            document.getElementById('orders-badge').innerText = Object.keys(data).length;
+            list.innerHTML = '';
+            Object.keys(data).forEach(key => {
+                const o = data[key];
+                list.innerHTML += `<div class="order-card"><p>${o.name} - ${o.phone}</p><p>${o.items}</p><b>${o.total} AMD</b><button class="btn-complete" id="del-o-${key}">Ավարտել</button></div>`;
+            });
+            Object.keys(data).forEach(key => {
+                document.getElementById(`del-o-${key}`)?.addEventListener('click', () => remove(ref(db, `orders/${key}`)));
+            });
+        });
+
+        // Tabs
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                document.querySelectorAll('.tab-btn, .tab-content').forEach(el => el.classList.remove('active'));
+                btn.classList.add('active');
+                document.getElementById(btn.dataset.tab).classList.add('active');
+            });
+        });
+    </script>
+
+</body>
+</html>
